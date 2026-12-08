@@ -68,6 +68,8 @@ export class Input {
   private fireBtn: HTMLDivElement;
   readonly dashBtn: HTMLDivElement;
   readonly spellBtns: Record<'Arc' | 'Flare' | 'Over', HTMLDivElement>;
+  readonly reloadBtn: HTMLDivElement;
+  readonly swapBtn: HTMLDivElement;
   topdown = false;
   private cursor = { x: 0, y: 0, seen: false };
   private aimStick: Stick | null = null;
@@ -139,6 +141,7 @@ export class Input {
     layer.className = 'touch-layer';
     const base = document.createElement('div');
     base.className = 'stick-base';
+    base.innerHTML = '<i class="darr u"></i><i class="darr d"></i><i class="darr l"></i><i class="darr r"></i>';
     const knob = document.createElement('div');
     knob.className = 'stick-knob';
     base.appendChild(knob);
@@ -148,21 +151,34 @@ export class Input {
     const dash = document.createElement('div');
     dash.className = 'tbtn tdash';
     dash.setAttribute('aria-label', 'ROLL');
-    dash.innerHTML = abilityIcon('roll');
-    const spell = (cls: string, label: string, art: Ability) => {
+    dash.innerHTML = `${abilityIcon('roll')}<b class="blbl">ROLL</b>`;
+    const spell = (cls: string, label: string, short: string, art: Ability) => {
       const b = document.createElement('div');
       b.className = 'tbtn tspell ' + cls;
       b.setAttribute('aria-label', label);
-      b.innerHTML = abilityIcon(art);
+      b.innerHTML = `${abilityIcon(art)}<b class="blbl">${short}</b>`;
       return b;
     };
-    this.spellBtns = { Arc: spell('tarc', 'ARC', 'arc'), Flare: spell('tflare', 'FLARE', 'flare'), Over: spell('tover', 'OVERDRIVE', 'od') };
+    this.spellBtns = {
+      Arc: spell('tarc', 'ARC', 'ARC', 'arc'),
+      Flare: spell('tflare', 'FLARE', 'FLARE', 'flare'),
+      Over: spell('tover', 'OVERDRIVE', 'OD', 'od'),
+    };
+    const reloadBtn = document.createElement('div');
+    reloadBtn.className = 'tbtn tutil treload';
+    reloadBtn.setAttribute('aria-label', 'RELOAD');
+    reloadBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg><b class="blbl">RLD</b>`;
+    const swapBtn = document.createElement('div');
+    swapBtn.className = 'tbtn tutil tswap';
+    swapBtn.setAttribute('aria-label', 'SWAP WEAPON');
+    swapBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg><b class="blbl">GUN</b>`;
     const aimBase = document.createElement('div');
     aimBase.className = 'stick-base aim';
+    aimBase.innerHTML = '<i class="darr u"></i><i class="darr d"></i><i class="darr l"></i><i class="darr r"></i>';
     const aimKnob = document.createElement('div');
     aimKnob.className = 'stick-knob';
     aimBase.appendChild(aimKnob);
-    layer.append(base, aimBase, fire, dash, this.spellBtns.Arc, this.spellBtns.Flare, this.spellBtns.Over);
+    layer.append(base, aimBase, fire, dash, this.spellBtns.Arc, this.spellBtns.Flare, this.spellBtns.Over, reloadBtn, swapBtn);
     document.body.appendChild(layer);
     this.aimBase = aimBase;
     this.aimKnob = aimKnob;
@@ -171,6 +187,8 @@ export class Input {
     this.stickKnob = knob;
     this.fireBtn = fire;
     this.dashBtn = dash;
+    this.reloadBtn = reloadBtn;
+    this.swapBtn = swapBtn;
     layer.addEventListener('pointerdown', (e) => this.tDown(e));
     layer.addEventListener('pointermove', (e) => this.tMove(e));
     layer.addEventListener('pointerup', (e) => this.tUp(e));
@@ -239,14 +257,30 @@ export class Input {
     }
     if (t.closest('.tdash')) {
       this.edges.add('Dash');
+      navigator.vibrate?.(14);
       this.dashBtn.classList.add('down');
       setTimeout(() => this.dashBtn.classList.remove('down'), 140);
+      return;
+    }
+    if (t.closest('.treload')) {
+      this.edges.add('KeyR');
+      navigator.vibrate?.(10);
+      this.reloadBtn.classList.add('down');
+      setTimeout(() => this.reloadBtn.classList.remove('down'), 140);
+      return;
+    }
+    if (t.closest('.tswap')) {
+      this.wheel += 1;
+      navigator.vibrate?.(10);
+      this.swapBtn.classList.add('down');
+      setTimeout(() => this.swapBtn.classList.remove('down'), 140);
       return;
     }
     for (const k of ['Arc', 'Flare', 'Over'] as const) {
       const b = this.spellBtns[k];
       if (!t.closest('.t' + k.toLowerCase())) continue;
       this.edges.add(k);
+      navigator.vibrate?.(16);
       b.classList.add('down');
       setTimeout(() => b.classList.remove('down'), 140);
       return;
