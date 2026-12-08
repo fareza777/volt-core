@@ -120,3 +120,22 @@ export const IMPLANTS: ImplantDef[] = [
   { id: 'shockroll', name: 'EMP ROLL COIL', text: 'Rolling releases a shockwave that blasts & stuns nearby foes.' },
   { id: 'cryo', name: 'CRYO CAPACITOR', text: 'Weapon impacts chill enemies, slowing them by 25%.' },
 ];
+
+export type ModId = 'drone' | 'ricochet' | 'twin' | 'nova' | 'seeker' | 'turbo';
+
+export interface OverclockMod {
+  id: ModId;
+  name: string;
+  tag: string;
+  text: string;
+  maxRank: number;
+}
+
+export const OVERCLOCK_MODS: OverclockMod[] = [
+  { id: 'drone', name: 'ORBIT TURRET DRONE', tag: 'AUTONOMOUS', text: 'Deploys an orbiting cyber-drone that auto-fires plasma bolts at nearby foes.', maxRank: 3 },
+  { id: 'ricochet', name: 'RICOCHET COIL', tag: 'BALLISTIC', text: 'Your shots bounce off walls (+1 bounce per rank) to shred enemies around corners.', maxRank: 3 },
+  { id: 'twin', name: 'TWIN BARREL', tag: 'FIREPOWER', text: 'Adds +1 extra parallel plasma projectile to every weapon shot.', maxRank: 2 },
+  { id: 'nova', name: 'VOLT NOVA PULSE', tag: 'SHOCKWAVE', text: 'Every 5th shot unleashes a 360° electric burst that zaps surrounding hostiles.', maxRank: 3 },
+  { id: 'seeker', name: 'PLASMA SEEKERS', tag: 'HOMING', text: 'Eliminations automatically launch a high-voltage chain bolt at the nearest foe.', maxRank: 3 },
+  { id: 'turbo', name: 'TURBO OVERCLOCK', tag: 'AGILITY', text: '+18% Fire Rate and +12% Movement Speed immediately.', maxRank: 3 },
+];

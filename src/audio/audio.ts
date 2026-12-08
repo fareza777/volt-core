@@ -1,8 +1,8 @@
 import table from '../data/sounds.json';
+import { VoltSynth } from './synth';
 
 type Entry = { n?: number; gain?: number };
 const SFX = table.sfx as Record<string, Entry>;
-const BASE = import.meta.env.BASE_URL + 'assets/audio/';
 
 export const BIG: Record<string, number> = {
   explode_small: 0.72,
@@ -15,17 +15,12 @@ export const BIG: Record<string, number> = {
 };
 export const SOLO: Record<string, number> = {
   overdrive: 0.3,
+  counter: 0.5,
 };
 export const SOLO_HOLD = 0.45;
 export const SOLO_TC = 0.3;
-export const VERB_SEND = 0.13;
-export const VERB_SEND_BIG = 0.2;
-
-interface Voice {
-  name: string;
-  src: AudioBufferSourceNode;
-  end: number;
-}
+export const VERB_SEND = 0.12;
+export const VERB_SEND_BIG = 0.18;
 
 interface AmbienceProfile {
   freq: number;
@@ -37,19 +32,20 @@ interface AmbienceProfile {
 
 /** Pure non-musical subterranean environmental soundscape profiles (air, vents, reactor hum). */
 const AMBIENCE: Record<string, AmbienceProfile> = {
-  title: { freq: 145, q: 0.85, gain: 0.2, lfoRate: 0.11, lfoDepth: 32 },
-  market: { freq: 210, q: 0.7, gain: 0.22, lfoRate: 0.16, lfoDepth: 48 },
-  transit: { freq: 175, q: 0.9, gain: 0.24, lfoRate: 0.14, lfoDepth: 42 },
-  servers: { freq: 280, q: 1.2, gain: 0.2, lfoRate: 0.22, lfoDepth: 35 },
-  hydro: { freq: 240, q: 0.75, gain: 0.23, lfoRate: 0.13, lfoDepth: 55 },
-  labs: { freq: 195, q: 1.0, gain: 0.19, lfoRate: 0.12, lfoDepth: 30 },
-  core: { freq: 130, q: 1.1, gain: 0.28, lfoRate: 0.2, lfoDepth: 45 },
-  boss: { freq: 115, q: 1.35, gain: 0.32, lfoRate: 0.32, lfoDepth: 52 },
-  lift: { freq: 160, q: 0.9, gain: 0.22, lfoRate: 0.25, lfoDepth: 40 },
+  title: { freq: 145, q: 0.85, gain: 0.18, lfoRate: 0.11, lfoDepth: 32 },
+  market: { freq: 210, q: 0.7, gain: 0.2, lfoRate: 0.16, lfoDepth: 48 },
+  transit: { freq: 175, q: 0.9, gain: 0.22, lfoRate: 0.14, lfoDepth: 42 },
+  servers: { freq: 280, q: 1.2, gain: 0.18, lfoRate: 0.22, lfoDepth: 35 },
+  hydro: { freq: 240, q: 0.75, gain: 0.21, lfoRate: 0.13, lfoDepth: 55 },
+  labs: { freq: 195, q: 1.0, gain: 0.18, lfoRate: 0.12, lfoDepth: 30 },
+  core: { freq: 130, q: 1.1, gain: 0.26, lfoRate: 0.2, lfoDepth: 45 },
+  boss: { freq: 115, q: 1.35, gain: 0.3, lfoRate: 0.32, lfoDepth: 52 },
+  lift: { freq: 160, q: 0.9, gain: 0.2, lfoRate: 0.25, lfoDepth: 40 },
 };
 
 export class AudioEngine {
   ctx: AudioContext | null = null;
+  private synth: VoltSynth | null = null;
   private master!: GainNode;
   private sfxBus!: GainNode;
   private bigBus!: GainNode;
@@ -66,17 +62,12 @@ export class AudioEngine {
   private ambLfo: OscillatorNode | null = null;
   private ambLfoGain: GainNode | null = null;
   private ambName = '';
-  private radioIn!: GainNode;
   private radioOut!: GainNode;
-  private radioSrc: AudioBufferSourceNode | null = null;
-  private voiceBufs = new Map<string, Promise<AudioBuffer | null>>();
   private ducked = false;
   private platformMuted = false;
   private adMuted = false;
   private speakEnd = 0;
-  private buffers = new Map<string, AudioBuffer[]>();
-  private loading: Promise<void> | null = null;
-  private voices: Voice[] = [];
+  private voiceCount = 0;
   listener = { x: 0, z: 0, yaw: 0 };
   occluded: (x: number, z: number) => boolean = () => false;
   volMusic = 0.55;
@@ -89,6 +80,7 @@ export class AudioEngine {
       if (!AC) return;
       this.ctx = new AC({ latencyHint: 'interactive' });
       const c = this.ctx;
+      this.synth = new VoltSynth(c);
       this.master = c.createGain();
       this.master.connect(c.destination);
       const comp = c.createDynamicsCompressor();
@@ -136,44 +128,15 @@ export class AudioEngine {
       this.ambBus = c.createGain();
       this.ambBus.connect(this.stunAmb);
       this.initAmbienceNodes(c);
-      this.radioIn = c.createGain();
-      const hp = c.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 330;
-      hp.Q.value = 0.7;
-      const mid = c.createBiquadFilter();
-      mid.type = 'peaking';
-      mid.frequency.value = 1800;
-      mid.Q.value = 0.9;
-      mid.gain.value = 4;
-      const lp = c.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 3500;
-      lp.Q.value = 0.7;
-      const drive = c.createWaveShaper();
-      const curve = new Float32Array(1024);
-      for (let i = 0; i < curve.length; i++) {
-        const x = (i / (curve.length - 1)) * 2 - 1;
-        curve[i] = Math.tanh(x * 1.8) / Math.tanh(1.8);
-      }
-      drive.curve = curve;
-      drive.oversample = '2x';
       this.radioOut = c.createGain();
-      this.radioIn.connect(hp);
-      hp.connect(mid);
-      mid.connect(lp);
-      lp.connect(drive);
-      drive.connect(this.radioOut);
       this.radioOut.connect(comp);
       this.setVolumes(this.volMusic, this.volSfx, this.volVoice);
       this.applyMasterMute();
-      this.load();
     }
     if (this.ctx.state === 'suspended' && !this.adMuted) void this.ctx.resume();
   }
 
   private initAmbienceNodes(c: AudioContext) {
-    // Looping brown/pink ventilation air buffer (zero musical instruments)
     const len = c.sampleRate * 4;
     const buf = c.createBuffer(2, len, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -252,69 +215,38 @@ export class AudioEngine {
     this.radioOut.gain.value = 0.9 * voice;
   }
 
-  private voice(name: string): Promise<AudioBuffer | null> {
-    let p = this.voiceBufs.get(name);
-    if (!p) {
-      const c = this.ctx!;
-      p = fetch(`${BASE}voice/${name}.mp3`)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-        .then((b) => c.decodeAudioData(b))
-        .catch(() => null);
-      this.voiceBufs.set(name, p);
-    }
-    return p;
+  preloadVoices(_names: string[]) {
+    // Procedural tactical radio comms require zero external MP3 downloads
   }
 
-  preloadVoices(names: string[]) {
-    if (!this.ctx) return;
-    void (async () => {
-      for (const n of names) await this.voice(n);
-    })();
+  /** Plays an original encrypted tactical radio squelch + telemetry pulse */
+  async radio(_name: string): Promise<number> {
+    return this.blip();
   }
 
-  async radio(name: string): Promise<number> {
-    const c = this.ctx;
-    if (!c || c.state !== 'running') return 0;
-    const buf = await this.voice(name);
-    if (!buf || c.state !== 'running') return 0;
-    this.stopRadio();
-    const t = c.currentTime + 0.1;
-    this.squelch(c.currentTime, 0.05);
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    src.connect(this.radioIn);
-    src.start(t);
-    const end = t + buf.duration;
-    this.squelch(end + 0.02, 0.08);
-    this.speakEnd = end;
-    this.ambienceLevel(0.12);
-    this.radioSrc = src;
-    src.onended = () => {
-      if (this.radioSrc === src) this.radioSrc = null;
-    };
-    return buf.duration + 0.15;
-  }
-
-  /** a line with no recording: just the click of the channel opening */
   async blip(): Promise<number> {
     const c = this.ctx;
-    if (c && c.state === 'running') {
-      this.squelch(c.currentTime, 0.07);
-      this.squelch(c.currentTime + 0.16, 0.04);
+    if (c && c.state === 'running' && !this.platformMuted && !this.adMuted) {
+      const now = c.currentTime;
+      this.squelch(now, 0.055);
+      const o = c.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(1420, now + 0.05);
+      o.frequency.setValueAtTime(1780, now + 0.1);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.06, now + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+      o.connect(g);
+      g.connect(this.radioOut);
+      o.start(now + 0.05);
+      o.stop(now + 0.17);
+      this.squelch(now + 0.18, 0.04);
     }
     return 0;
   }
 
   stopRadio() {
-    const s = this.radioSrc;
-    this.radioSrc = null;
-    if (!s) return;
     this.speakEnd = 0;
-    this.ambienceLevel(0.3);
-    try {
-      s.stop();
-    } catch {
-    }
   }
 
   private squelch(at: number, len: number) {
@@ -342,40 +274,8 @@ export class AudioEngine {
 
   suspend(on: boolean) {
     if (!this.ctx) return;
-    if (on || this.adMuted) {
-      void this.ctx.suspend();
-    } else {
-      void this.ctx.resume();
-    }
-  }
-
-  private load(): Promise<void> {
-    if (this.loading) return this.loading;
-    const c = this.ctx!;
-    const jobs: (() => Promise<void>)[] = [];
-    for (const [name, e] of Object.entries(SFX)) {
-      const n = e.n ?? 1;
-      for (let i = 1; i <= n; i++) {
-        jobs.push(async () => {
-          try {
-            const r = await fetch(`${BASE}sfx/${name}_${i}.mp3`);
-            const buf = await c.decodeAudioData(await r.arrayBuffer());
-            const list = this.buffers.get(name) ?? [];
-            list.push(buf);
-            this.buffers.set(name, list);
-          } catch {
-          }
-        });
-      }
-    }
-    this.loading = (async () => {
-      let i = 0;
-      const worker = async () => {
-        while (i < jobs.length) await jobs[i++]();
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-    })();
-    return this.loading;
+    if (on || this.adMuted) void this.ctx.suspend();
+    else void this.ctx.resume();
   }
 
   near(name: string, vol = 1, rate = 1) {
@@ -396,11 +296,10 @@ export class AudioEngine {
 
   play(name: string, x?: number, z?: number, vol = 1, rate = 1, near = false) {
     const c = this.ctx;
-    if (!c || c.state !== 'running' || this.platformMuted || this.adMuted) return;
-    const list = this.buffers.get(name);
-    if (!list || !list.length) return;
+    if (!c || !this.synth || c.state !== 'running' || this.platformMuted || this.adMuted) return;
+    if (this.voiceCount > 24) return;
     const e = SFX[name];
-    let g = (e?.gain ?? 0.5) * vol;
+    let g = (e?.gain ?? 0.55) * vol;
     let pan = 0;
     let muffle = false;
     if (x !== undefined && z !== undefined) {
@@ -408,7 +307,7 @@ export class AudioEngine {
       const dx = x - L.x;
       const dz = z - L.z;
       const d = Math.hypot(dx, dz);
-      if (d > 45) return;
+      if (d > 42) return;
       g *= 1 / (1 + Math.max(0, d - 3) * 0.16);
       if (d > 0.5) {
         const rx = Math.cos(L.yaw);
@@ -420,31 +319,18 @@ export class AudioEngine {
         g *= 0.6;
       }
     }
-    if (g < 0.01) return;
+    if (g < 0.015) return;
     const now = c.currentTime;
-    this.voices = this.voices.filter((v) => v.end > now);
-    const same = this.voices.filter((v) => v.name === name);
-    if (same.length >= 4) {
-      try {
-        same[0].src.stop();
-      } catch {
-      }
-    }
-    if (this.voices.length > 28) return;
-    const src = c.createBufferSource();
-    src.buffer = list[Math.floor(Math.random() * list.length)];
-    src.playbackRate.value = rate * (0.95 + Math.random() * 0.1);
     const gain = c.createGain();
-    gain.gain.value = g * (0.84 + Math.random() * 0.16);
-    let node: AudioNode = src;
+    gain.gain.value = g;
+    let head: AudioNode = gain;
     if (muffle) {
       const lp = c.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 900;
-      node.connect(lp);
-      node = lp;
+      lp.connect(gain);
+      head = lp;
     }
-    node.connect(gain);
     const big = BIG[name];
     const solo = SOLO[name];
     const bus = near ? this.nearBus : solo ? this.soloBus : big ? this.bigBus : this.sfxBus;
@@ -454,7 +340,14 @@ export class AudioEngine {
       gain.connect(p);
       p.connect(bus);
     } else gain.connect(bus);
-    src.start();
+
+    this.voiceCount++;
+    setTimeout(() => {
+      this.voiceCount = Math.max(0, this.voiceCount - 1);
+    }, 350);
+
+    this.synth.play(name, head, rate);
+
     if (solo && !near) {
       this.soloEnd = now + SOLO_HOLD;
       for (const d of [this.duckGain.gain, this.bigDuck.gain]) {
@@ -471,10 +364,8 @@ export class AudioEngine {
       d.linearRampToValueAtTime(to, now + 0.012);
       d.setTargetAtTime(1, Math.max(now + 0.1, this.soloEnd), 0.22);
     }
-    this.voices.push({ name, src, end: now + src.buffer.duration / src.playbackRate.value });
   }
 
-  /** Transitions the procedural non-musical subterranean ambience for each zone. */
   setMusic(name: string, fade = 1.5) {
     const c = this.ctx;
     if (!c || !this.ambGain || !this.ambFilter || !this.ambLfo || !this.ambLfoGain) return;
@@ -517,10 +408,10 @@ export class AudioEngine {
 
 function roomImpulse(c: BaseAudioContext): AudioBuffer {
   const sr = c.sampleRate;
-  const len = Math.floor(sr * 1.0);
+  const len = Math.floor(sr * 0.85);
   const pre = Math.floor(sr * 0.012);
   const b = c.createBuffer(2, len, sr);
-  let seed = 7;
+  let seed = 11;
   const rnd = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed / 2147483647) * 2 - 1;
@@ -531,9 +422,9 @@ function roomImpulse(c: BaseAudioContext): AudioBuffer {
     let e = 0;
     for (let i = pre; i < len; i++) {
       const t = (i - pre) / sr;
-      const a = 0.85 * Math.exp(-t / 0.22) + 0.08;
+      const a = 0.85 * Math.exp(-t / 0.2) + 0.08;
       y += a * (rnd() - y);
-      d[i] = y * Math.exp(-t / 0.13);
+      d[i] = y * Math.exp(-t / 0.12);
       e += d[i] * d[i];
     }
     const k = 1 / Math.sqrt(e || 1);

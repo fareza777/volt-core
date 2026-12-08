@@ -1,4 +1,4 @@
-import type { ImplantDef } from '../data/defs';
+import type { ImplantDef, ModId, OverclockMod } from '../data/defs';
 import { saveSettings, type Settings } from '../input/input';
 import {
   ACHIEVEMENTS,
@@ -11,7 +11,7 @@ import {
   type UpgradeId,
 } from '../platform/profile';
 
-export type ScreenId = 'loading' | 'title' | 'armory' | 'achievements' | 'pause' | 'settings' | 'howto' | 'implant' | 'dead' | 'won';
+export type ScreenId = 'loading' | 'title' | 'armory' | 'achievements' | 'pause' | 'settings' | 'howto' | 'implant' | 'modpick' | 'dead' | 'won';
 
 const h = (html: string) => {
   const t = document.createElement('template');
@@ -40,6 +40,12 @@ const ICONS: Record<string, string> = {
   overcharge: '<path d="M13 2L4 14h7l-1 8 10-12h-7z"/>',
   shockroll: '<circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/>',
   cryo: '<path d="M12 2v20"/><path d="M3.5 7l17 10"/><path d="M20.5 7l-17 10"/><circle cx="12" cy="12" r="3"/>',
+  drone: '<circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="9" stroke-dasharray="4 4"/>',
+  ricochet: '<path d="M3 19L10 6l5 12 6-11"/><path d="M17 7h4v4"/>',
+  twin: '<path d="M6 19V5M18 19V5M3 9l3-4 3 4M15 9l3-4 3 4"/>',
+  nova: '<circle cx="12" cy="12" r="3"/><path d="M12 2l2 5 5-2-2 5 5 2-5 2 2 5-5-2-2 5-2-5-5 2 2-5-5-2 5-2-2-5 5 2z"/>',
+  seeker: '<path d="M4 20c2-8 6-12 16-14"/><path d="M15 4l5 2-2 5"/>',
+  turbo: '<path d="M13 2L4 14h6l-1 8 11-12h-6z"/>',
 };
 const icon = (id: string) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">${ICONS[id] ?? ICONS.target}</svg>`;
 
@@ -65,6 +71,8 @@ export interface SummaryExtras {
   isNewBest: boolean;
   canRevive: boolean;
   canDoubleShards: boolean;
+  extracted?: boolean;
+  riskMul?: number;
 }
 
 export class Screens {
@@ -83,6 +91,7 @@ export class Screens {
   onSettings: (s: Settings) => void = () => {};
   onSound: (name: string) => void = () => {};
   private implantPick: ((id: string) => void) | null = null;
+  private modPickCb: ((id: ModId) => void) | null = null;
 
   constructor(
     private settings: Settings,
@@ -118,7 +127,7 @@ export class Screens {
           </div>
           <div class="suit-strip" data-suits></div>
           <div class="menu title-menu">
-            ${btn('DROP IN', 'start', 'primary')}
+            ${btn('PLAY NOW', 'start', 'primary')}
             <div class="menu-sub">
               ${btn('ARMORY', 'armory')}
               ${btn('BADGES', 'achievements')}
@@ -188,6 +197,11 @@ export class Screens {
         <div class="cards"></div></div>`,
     );
     this.add(
+      'modpick',
+      `<div class="screen" id="modpick"><div class="eyebrow what">COMBAT LEVEL UP!</div><h2 class="head">CHOOSE OVERCLOCK MOD</h2>
+        <div class="cards"></div></div>`,
+    );
+    this.add(
       'dead',
       `<div class="screen" id="dead">
         <div class="eyebrow red">OPERATIVE DOWN</div>
@@ -225,7 +239,7 @@ export class Screens {
       else if (k === 'ArrowRight' || k === 'KeyD') this.move(0, 1);
       else if (k === 'Enter' || k === 'Space' || k === 'NumpadEnter') this.activate();
       else if (k === 'Escape' || k === 'Backspace' || k === 'KeyP') this.cancel();
-      else if (this.current === 'implant' && /^Digit[1-3]$/.test(k)) this.pickCard(Number(k.slice(5)) - 1);
+      else if ((this.current === 'implant' || this.current === 'modpick') && /^Digit[1-3]$/.test(k)) this.pickCard(Number(k.slice(5)) - 1);
       else return;
       e.preventDefault();
     });
@@ -379,14 +393,34 @@ export class Screens {
     this.show('implant');
   }
 
+  modpick(choices: OverclockMod[], ranks: Record<ModId, number>, level: number, pick: (id: ModId) => void) {
+    const el = this.get('modpick');
+    (el.querySelector('.what') as HTMLElement).textContent = `COMBAT LEVEL ${level}  ·  INSTANT OVERCLOCK`;
+    const cards = el.querySelector('.cards') as HTMLElement;
+    cards.innerHTML = '';
+    choices.forEach((c, i) => {
+      const lv = ranks[c.id] ?? 0;
+      const card = h(
+        `<div class="card mod-card" data-act="mod:${c.id}"><span class="key">${i + 1}</span>${icon(c.id)}<span class="mod-tag">${c.tag}</span><span class="nm">${c.name}</span><span class="tx">${c.text}</span><span class="lv">${lv ? `RANK ${lv} → ${lv + 1}/${c.maxRank}` : `NEW · MAX ${c.maxRank}`}</span></div>`,
+      );
+      cards.appendChild(card);
+    });
+    this.modPickCb = pick;
+    this.show('modpick');
+  }
+
   stats(id: 'dead' | 'won', s: RunStats, extra: SummaryExtras) {
     const scr = this.get(id);
+    if (id === 'won') {
+      (scr.querySelector('.eyebrow') as HTMLElement).textContent = extra.extracted ? `SECTOR B${s.floors} · SAFE EXTRACTION` : 'B9 · THE VOLT CORE';
+      (scr.querySelector('.head') as HTMLElement).textContent = extra.extracted ? 'EXTRACTION COMPLETE' : 'CORE SILENCED';
+    }
     const top = scr.querySelector(`[data-${id}-top]`) as HTMLElement;
     top.innerHTML = `
       <div class="grade-badge g-${extra.grade.toLowerCase()}">${extra.grade}</div>
       <div class="sum-meta">
         <div class="sum-score">${extra.score.toLocaleString()} PTS ${extra.isNewBest ? '<em class="new-best">NEW BEST!</em>' : ''}</div>
-        <div class="sum-shards">+${extra.shards} CORE SHARDS EARNED</div>
+        <div class="sum-shards">+${extra.shards} CORE SHARDS EARNED${extra.riskMul && extra.riskMul > 1 ? ` (×${extra.riskMul.toFixed(1)} RISK)` : ''}</div>
       </div>
     `;
 
@@ -469,7 +503,7 @@ export class Screens {
   private move(dy: number, dx: number) {
     const items = this.items();
     if (!items.length) return;
-    if (this.current === 'implant') {
+    if (this.current === 'implant' || this.current === 'modpick') {
       const d = dx || dy;
       this.focus = (this.focus + d + items.length) % items.length;
     } else if (dx && this.current === 'settings' && this.focus < this.rows.length) {
@@ -513,6 +547,12 @@ export class Screens {
       const pick = this.implantPick;
       this.implantPick = null;
       if (pick) pick(act.slice(8));
+      return;
+    }
+    if (act.startsWith('mod:')) {
+      const pick = this.modPickCb;
+      this.modPickCb = null;
+      if (pick) pick(act.slice(4) as ModId);
       return;
     }
     if (act.startsWith('mode:')) {

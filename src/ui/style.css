@@ -2336,3 +2336,97 @@ body.upright .screen:not(#title) {
     width: min(92vw, 380px);
   }
 }
+
+/* Combat XP Bar, Extract Safe Pill, Instant Onboard & Mod Cards */
+.xplv {
+  margin-left: 10px;
+  color: var(--amber) !important;
+}
+.xpbar {
+  display: inline-block;
+  width: 68px;
+  height: 6px;
+  background: rgba(0, 240, 255, 0.14);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.xpbar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--g), var(--amber));
+  transition: width 0.16s ease-out;
+}
+.extract-pill {
+  position: absolute;
+  left: calc(18px + var(--sl));
+  top: calc(74px + var(--st));
+  pointer-events: auto;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: linear-gradient(90deg, rgba(16, 48, 36, 0.92), rgba(6, 26, 28, 0.92));
+  border: 1.5px solid #5effa0;
+  color: #eafff2;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  box-shadow: 0 0 18px rgba(94, 255, 160, 0.35);
+  animation: pulseBtn 1.5s ease-in-out infinite;
+}
+.extract-pill.on {
+  display: inline-flex;
+}
+.extract-pill .ex-mul {
+  color: var(--amber);
+}
+.onboard-pill {
+  position: absolute;
+  left: 50%;
+  top: calc(58px + var(--st));
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  background: rgba(3, 14, 22, 0.82);
+  border: 1px solid var(--gline);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--paper);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.onboard-pill.on {
+  opacity: 1;
+}
+#modpick .cards {
+  display: flex;
+  gap: 14px;
+  margin-top: 26px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0 16px;
+}
+.mod-card {
+  border-color: var(--amber) !important;
+  background: linear-gradient(180deg, rgba(24, 18, 10, 0.88), rgba(6, 14, 22, 0.94)) !important;
+}
+.mod-card:hover,
+.mod-card.focus {
+  border-color: var(--g) !important;
+  box-shadow: 0 0 22px rgba(0, 240, 255, 0.32);
+}
+.mod-tag {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 2px 6px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  background: rgba(255, 140, 46, 0.22);
+  color: var(--amber);
+}

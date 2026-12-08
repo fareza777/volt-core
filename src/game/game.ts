@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
 import { clamp, wrapAngle } from '../core/math';
 import { Rng, hashSeed } from '../core/rng';
-import { DEBRIS, FOES, GUNS, IMPLANTS, type AmmoKind, type GunId, type ImplantDef } from '../data/defs';
+import { DEBRIS, FOES, GUNS, IMPLANTS, OVERCLOCK_MODS, type AmmoKind, type GunId, type ImplantDef, type ModId, type OverclockMod } from '../data/defs';
 import { FLOORS, isBossFloor, themeFor, type Theme } from '../data/themes';
 import { SUIT_MAP, type Difficulty, type GameMode, type PlayerProfile } from '../platform/profile';
 import { generateFloor } from '../gen/dungeon';
@@ -47,7 +47,8 @@ export type GameEvent =
   | { type: 'chain'; n: number }
   | { type: 'radio'; line: string; delay?: number; ttl?: number }
   | { type: 'dmg'; x: number; y: number; z: number; amount: number; crit: boolean }
-  | { type: 'ach'; id: string };
+  | { type: 'ach'; id: string }
+  | { type: 'levelup'; level: number };
 
 interface Pickup {
   kind: PickupKind;
@@ -204,6 +205,42 @@ export class Game implements FoeWorld {
   modeKind: GameMode = 'descent';
   difficulty: Difficulty = 'standard';
   revivedOnce = false;
+  /** Combat Overclock Level-Up & Signature VOLT CORE Mechanics */
+  levelNum = 1;
+  xp = 0;
+  xpNeed = 75;
+  mods: Record<ModId, number> = { drone: 0, ricochet: 0, twin: 0, nova: 0, seeker: 0, turbo: 0 };
+  readonly orbs: { x: number; z: number; val: number; t: number }[] = [];
+  private droneFireT = 0;
+  private shotCounter = 0;
+  slowT = 0;
+  private counterCd = 0;
+
+  riskMultiplier(): number {
+    return Number((1 + (this.depth - 1) * 0.3).toFixed(2));
+  }
+
+  modChoices(n = 3): OverclockMod[] {
+    const avail = OVERCLOCK_MODS.filter((m) => (this.mods[m.id] ?? 0) < m.maxRank);
+    const pool = avail.length ? avail.slice() : OVERCLOCK_MODS.slice();
+    const out: OverclockMod[] = [];
+    while (out.length < n && pool.length) {
+      const i = Math.floor(Math.random() * pool.length);
+      out.push(pool.splice(i, 1)[0]);
+    }
+    return out;
+  }
+
+  applyMod(id: ModId) {
+    this.mods[id] = (this.mods[id] ?? 0) + 1;
+    if (id === 'turbo') {
+      this.player.fireRateMul *= 0.85;
+      this.player.speedMul *= 1.12;
+    }
+    this.player.heal(10);
+    this.whiteFlash = 0.14;
+    this.near('implant', 0.9);
+  }
 
   applyLoadout(prof: PlayerProfile) {
     const p = this.player;
@@ -542,6 +579,8 @@ export class Game implements FoeWorld {
     this.warns.length = 0;
     this.quakes = [];
     this.flares.length = 0;
+    this.orbs.length = 0;
+    this.slowT = 0;
     this.chain = 0;
     this.chainT = 0;
     this.mode = 'play';
@@ -708,10 +747,14 @@ export class Game implements FoeWorld {
     this.updateDoors(dt);
     this.updateRooms(dt);
     this.flow.update(p.x, p.z, this.doorStamp);
-    const wdt = this.hitStop > 0 ? 0 : dt;
+    const timeScale = this.slowT > 0 ? 0.28 : 1;
+    if (this.slowT > 0) this.slowT = Math.max(0, this.slowT - dt);
+    if (this.counterCd > 0) this.counterCd = Math.max(0, this.counterCd - dt);
+    const wdt = this.hitStop > 0 ? 0 : dt * timeScale;
     this.hitStop = Math.max(0, this.hitStop - dt);
     for (const f of this.foes) f.update(this, wdt);
     this.updateBullets(wdt);
+    this.updateOverclock(dt, wdt);
     this.updateMayhem(dt, wdt);
     if (this.mode === 'play') this.hazards.update(wdt);
     this.fx.update(wdt);
@@ -938,13 +981,17 @@ export class Game implements FoeWorld {
     let anyHit = false;
     let killed = false;
     const fan = this.boost === 'pSpread';
-    const total = def.pellets + (fan ? (def.pellets > 1 ? Math.round(def.pellets * 0.5) : 2) : 0);
+    const twin = this.mods.twin ?? 0;
+    const total = def.pellets + (fan ? (def.pellets > 1 ? Math.round(def.pellets * 0.5) : 2) : 0) + (def.pellets === 1 ? twin : twin * 2);
     for (let i = 0; i < total; i++) {
       let dx = dir.x;
       let dy = dir.y;
       let dz = dir.z;
-      if (fan && def.pellets === 1 && i > 0) {
-        const a = (i === 1 ? 1 : -1) * 0.15;
+      if ((fan || twin > 0) && def.pellets === 1 && i > 0) {
+        const idx = i - 1;
+        const side = idx % 2 === 0 ? 1 : -1;
+        const step = Math.floor(idx / 2) + 1;
+        const a = side * (fan ? 0.14 : 0.075) * step;
         const c = Math.cos(a);
         const sn = Math.sin(a);
         const nx = dx * c - dz * sn;
@@ -976,6 +1023,11 @@ export class Game implements FoeWorld {
       this.stats.hits++;
       this.events.push({ type: 'hit', kill: killed });
       this.near(killed ? 'kill_confirm' : 'hit_tick', killed ? 0.9 : 0.8);
+    }
+    this.shotCounter++;
+    const novaLv = this.mods.nova ?? 0;
+    if (novaLv > 0 && this.shotCounter % 5 === 0) {
+      this.triggerVoltNova(novaLv);
     }
     for (const f of this.foes) {
       if (f.awake || !f.alive) continue;
@@ -1106,6 +1158,10 @@ export class Game implements FoeWorld {
           this.boostHitT = 0.12;
           this.blast(hit.x + hit.nx * 0.2, Math.max(0.3, hit.y), hit.z + hit.nz * 0.2, { r: 0.7, dmg: 18 + dmg * 0.4, props: 40, shake: 0, sound: 'explode_small' });
         }
+        const bounces = this.mods.ricochet ?? 0;
+        if (bounces > 0 && pellet < 3 && (hit.what === 'wall' || hit.what === 'door' || hit.what === 'prop')) {
+          this.ricochetRay(hit.x + hit.nx * 0.08, this.td ? my : hit.y, hit.z + hit.nz * 0.08, dx, dz, hit.nx, hit.nz, dmg * 0.82, bounces);
+        }
       }
     }
     const ex = ox + dx * tEnd;
@@ -1184,6 +1240,14 @@ export class Game implements FoeWorld {
     }
     if (f.champion || f.elite || (f.kind !== 'matriarch' && Math.random() < 0.035)) this.dropBoost(f.x, f.z);
     if (f.courier) this.dropKey(f);
+    // Drop glowing magnetic Volt Orb (XP)
+    const orbVal = f.kind === 'matriarch' ? 85 : f.champion ? 40 : big ? 24 : 12;
+    this.orbs.push({ x: f.x, z: f.z, val: orbVal, t: Math.random() * 6 });
+    // Plasma Seeker mod: launch homing electric bolt on elimination
+    const seekLv = this.mods.seeker ?? 0;
+    if (seekLv > 0 && !chained) {
+      this.fireSeeker(f.x, f.cy, f.z, f, 26 * seekLv * p.dmgMul);
+    }
     if (f.kind === 'matriarch') {
       this.events.push({ type: 'ach', id: 'boss_1' });
       this.bossDown(f);
@@ -2237,6 +2301,222 @@ export class Game implements FoeWorld {
     this.graceT -= dt;
     this.impactsThisFrame = 0;
     this.bullets.update(dt, bw);
+    // VOLT COUNTER: Perfect-dodge bullet graze during roll!
+    if (p.alive && this.mode === 'play' && p.dashT > 0 && this.counterCd <= 0) {
+      for (const b of this.bullets.list) {
+        if (Math.hypot(b.x - p.x, b.z - p.z) < 1.28) {
+          this.triggerVoltCounter();
+          break;
+        }
+      }
+    }
+  }
+
+  private triggerVoltCounter() {
+    const p = this.player;
+    this.counterCd = 1.6;
+    this.slowT = 0.28;
+    this.whiteFlash = 0.16;
+    this.arcCd = Math.max(0, this.arcCd - ARC_CD * 0.45);
+    this.od = Math.min(1, this.od + 0.15);
+    this.score += Math.round(250 * p.scoreMul);
+    this.stats.score = this.score;
+    this.near('counter', 0.95);
+    this.events.push({ type: 'banner', title: 'VOLT COUNTER!', tone: 'ok', sub: 'PERFECT DODGE  ·  +250' });
+    this.fx.flash(p.x, 1.0, p.z, 0.2, 1.5, 1.8, 5, 0.18);
+    this.fireSeeker(p.x, TD_GUN_Y, p.z, null, 55 * p.dmgMul);
+  }
+
+  private ricochetRay(ox: number, oy: number, oz: number, dx: number, dz: number, nx: number, nz: number, dmg: number, left: number) {
+    let x = ox;
+    let z = oz;
+    const dot = dx * nx + dz * nz;
+    let rdx = dx - 2 * dot * nx;
+    let rdz = dz - 2 * dot * nz;
+    const l = Math.hypot(rdx, rdz) || 1;
+    rdx /= l;
+    rdz /= l;
+    for (let step = 0; step < left; step++) {
+      const rh: RayHit = { t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, what: 'none' };
+      const h = this.level.ray(x, oy, z, rdx, 0, rdz, 26, rh);
+      let best: Foe | null = null;
+      let bt = h.t;
+      for (const f of this.foes) {
+        if (!f.alive || f.hidden) continue;
+        const cx = x - f.x;
+        const cz = z - f.z;
+        const b = 2 * (rdx * cx + rdz * cz);
+        const c = cx * cx + cz * cz - (f.radius * 1.2) ** 2;
+        const disc = b * b - 4 * c;
+        if (disc < 0) continue;
+        const t = (-b - Math.sqrt(disc)) * 0.5;
+        if (t > 0.05 && t < bt) {
+          bt = t;
+          best = f;
+        }
+      }
+      const ex = x + rdx * bt;
+      const ez = z + rdz * bt;
+      this.fx.tracer(x, oy, z, ex, oy, ez, [0.25, 0.98, 1.0], 0.14, 0.95, 1.6);
+      if (best) {
+        const hitDmg = Math.max(4, Math.round(dmg));
+        this.events.push({ type: 'dmg', x: best.x, y: best.cy + best.def.half * 0.6, z: best.z, amount: hitDmg, crit: false });
+        if (best.damage(this, hitDmg, rdx, rdz)) this.onKill(best, true);
+        this.fx.spawn('fx_zap', ex, oy, ez, { scale: 0.65 });
+        return;
+      }
+      if (h.what === 'none') return;
+      this.fx.sparks(ex, oy, ez, h.nx, 0.2, h.nz, 3, 5);
+      const d2 = rdx * h.nx + rdz * h.nz;
+      rdx = rdx - 2 * d2 * h.nx;
+      rdz = rdz - 2 * d2 * h.nz;
+      const l2 = Math.hypot(rdx, rdz) || 1;
+      rdx /= l2;
+      rdz /= l2;
+      x = ex + h.nx * 0.08;
+      z = ez + h.nz * 0.08;
+      dmg *= 0.85;
+    }
+  }
+
+  private triggerVoltNova(lv: number) {
+    const p = this.player;
+    const rad = 4.6 + lv * 0.9;
+    this.fx.flash(p.x, 0.9, p.z, 0.2, 1.4, 1.8, 5, 0.14);
+    this.sfx('zap', p.x, p.z, 0.55);
+    for (const f of this.foes) {
+      if (!f.alive || f.hidden) continue;
+      const d = Math.hypot(f.x - p.x, f.z - p.z);
+      if (d <= rad) {
+        this.fx.arc(p.x, 1.0, p.z, f.x, f.cy, f.z, 0.2);
+        const dmg = Math.round(24 * lv * p.dmgMul);
+        this.events.push({ type: 'dmg', x: f.x, y: f.cy + 0.5, z: f.z, amount: dmg, crit: false });
+        if (f.damage(this, dmg, (f.x - p.x) / (d || 1), (f.z - p.z) / (d || 1))) this.onKill(f, true);
+        else f.stun(0.45);
+      }
+    }
+  }
+
+  private fireSeeker(ox: number, oy: number, oz: number, skip: Foe | null, dmg: number) {
+    let best: Foe | null = null;
+    let bd = 13;
+    for (const f of this.foes) {
+      if (!f.alive || f.hidden || f === skip) continue;
+      const d = Math.hypot(f.x - ox, f.z - oz);
+      if (d < bd && this.level.los(ox, oy, oz, f.x, f.cy, f.z)) {
+        bd = d;
+        best = f;
+      }
+    }
+    if (!best) return;
+    this.fx.arc(ox, oy, oz, best.x, best.cy, best.z, 0.22);
+    const hitDmg = Math.max(5, Math.round(dmg));
+    this.events.push({ type: 'dmg', x: best.x, y: best.cy + 0.5, z: best.z, amount: hitDmg, crit: true });
+    if (best.damage(this, hitDmg, (best.x - ox) / (bd || 1), (best.z - oz) / (bd || 1))) this.onKill(best, true);
+    else best.stun(0.4);
+  }
+
+  private updateOverclock(dt: number, wdt: number) {
+    const p = this.player;
+    // 1. Magnetic Volt Orbs (XP)
+    for (let i = this.orbs.length - 1; i >= 0; i--) {
+      const o = this.orbs[i];
+      o.t += dt;
+      const dx = p.x - o.x;
+      const dz = p.z - o.z;
+      const d = Math.hypot(dx, dz);
+      if (p.alive && d < 7.2) {
+        const pull = (10 + (7.2 - d) * 2.4) * dt;
+        o.x += (dx / (d || 1)) * Math.min(d, pull);
+        o.z += (dz / (d || 1)) * Math.min(d, pull);
+      }
+      if (p.alive && d < 0.85) {
+        this.orbs.splice(i, 1);
+        this.xp += o.val;
+        this.score += Math.round(o.val * 2 * p.scoreMul);
+        this.stats.score = this.score;
+        this.near('hit_tick', 0.45);
+        if (this.xp >= this.xpNeed) {
+          this.xp -= this.xpNeed;
+          this.levelNum++;
+          this.xpNeed = Math.round(this.xpNeed * 1.42 + 25);
+          this.near('levelup', 0.9);
+          this.events.push({ type: 'levelup', level: this.levelNum });
+        }
+      }
+    }
+    // 2. Autonomous Orbiting Turret Drones
+    const drones = this.mods.drone ?? 0;
+    if (drones > 0 && p.alive && this.mode === 'play' && wdt > 0) {
+      this.droneFireT -= wdt;
+      if (this.droneFireT <= 0) {
+        this.droneFireT = Math.max(0.28, 0.72 / (0.65 + drones * 0.35));
+        const idx = Math.floor(this.time * 4) % drones;
+        const ang = this.time * 2.4 + (idx / drones) * Math.PI * 2;
+        const dx0 = p.x + Math.cos(ang) * 1.35;
+        const dz0 = p.z + Math.sin(ang) * 1.35;
+        let target: Foe | null = null;
+        let bd = 12;
+        for (const f of this.foes) {
+          if (!f.alive || f.hidden || f.state === 'spawn') continue;
+          const d = Math.hypot(f.x - dx0, f.z - dz0);
+          if (d < bd && this.level.los(dx0, 1.5, dz0, f.x, f.cy, f.z)) {
+            bd = d;
+            target = f;
+          }
+        }
+        if (target) {
+          this.fx.tracer(dx0, 1.55, dz0, target.x, target.cy, target.z, [0.15, 0.98, 1.0], 0.14, 0.95, 1.5);
+          this.fx.flash(dx0, 1.55, dz0, 0.2, 1.3, 1.6, 3, 0.07);
+          this.sfx('hornet', dx0, dz0, 0.35);
+          const dmg = Math.round((16 + drones * 5) * p.dmgMul);
+          this.events.push({ type: 'dmg', x: target.x, y: target.cy + 0.5, z: target.z, amount: dmg, crit: false });
+          if (target.damage(this, dmg, (target.x - dx0) / (bd || 1), (target.z - dz0) / (bd || 1))) this.onKill(target, true);
+        }
+      }
+    }
+  }
+
+  private drawOverclock(r: Renderer) {
+    const cam = r.camera.position;
+    const L = r.lines;
+    const p = this.player;
+    // Draw glowing magnetic Volt Orbs (XP)
+    for (const o of this.orbs) {
+      const y = 0.55 + Math.sin(this.time * 5 + o.t) * 0.1;
+      const a = this.time * 3.2 + o.t;
+      const rad = 0.18;
+      for (let i = 0; i < 4; i++) {
+        const a0 = a + (i * Math.PI) / 2;
+        const a1 = a0 + Math.PI / 2;
+        const x0 = o.x + Math.cos(a0) * rad;
+        const z0 = o.z + Math.sin(a0) * rad;
+        const x1 = o.x + Math.cos(a1) * rad;
+        const z1 = o.z + Math.sin(a1) * rad;
+        L.add(cam, x0, y, z0, x1, y, z1, 2.0, 0.2, 1.6, 1.9, 0.95);
+        L.add(cam, x0, y, z0, o.x, y + 0.22, o.z, 1.8, 0.5, 1.8, 2.0, 0.9);
+        L.add(cam, x0, y, z0, o.x, y - 0.22, o.z, 1.8, 0.1, 1.2, 1.8, 0.85);
+      }
+    }
+    // Draw Autonomous Orbiting Turret Drones
+    const drones = this.mods.drone ?? 0;
+    if (drones > 0 && p.alive) {
+      for (let d = 0; d < drones; d++) {
+        const ang = this.time * 2.4 + (d / drones) * Math.PI * 2;
+        const x = p.x + Math.cos(ang) * 1.35;
+        const z = p.z + Math.sin(ang) * 1.35;
+        const y = 1.55 + Math.sin(this.time * 4.5 + d * 2) * 0.08;
+        const rad = 0.22;
+        for (let i = 0; i < 6; i++) {
+          const a0 = -this.time * 4 + (i / 6) * Math.PI * 2;
+          const a1 = a0 + Math.PI / 3;
+          L.add(cam, x + Math.cos(a0) * rad, y, z + Math.sin(a0) * rad, x + Math.cos(a1) * rad, y, z + Math.sin(a1) * rad, 2.4, 0.2, 1.65, 1.95, 0.95);
+          L.add(cam, x + Math.cos(a0) * rad, y, z + Math.sin(a0) * rad, x, y + 0.16, z, 1.8, 1.6, 0.85, 0.25, 0.9);
+        }
+        L.add(cam, x, y - 0.12, z, x, y + 0.12, z, 10, 0.2, 1.6, 2.0, 0.4, 0.4, 10, 1);
+        r.shadows.add(x, z, 0.28, 0.4);
+      }
+    }
   }
 
   draw(r: Renderer) {
@@ -2300,6 +2580,7 @@ export class Game implements FoeWorld {
     r.bullets.end();
     this.drawWarnings(r, visible);
     this.drawRoles(r, visible);
+    this.drawOverclock(r);
     this.hazards.draw(r, visible);
     this.fx.draw(r, cx, cy, cz);
     const lc = r.camera.position;

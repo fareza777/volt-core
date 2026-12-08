@@ -97,7 +97,7 @@ export const ZONE_LAYERS = 13;
 
 export function loadZoneTextures(dir: string, half: boolean, progress: () => void): Promise<THREE.DataArrayTexture> {
   const urls = Array.from({ length: ZONE_LAYERS }, (_, i) => `${BASE}tex/${dir}/${String(i).padStart(2, '0')}${half ? '@half' : ''}.webp`);
-  return loadLayers(urls, half ? 512 : 1024, progress, { 12: 7 });
+  return loadLayers(urls, half ? 256 : 512, progress, { 12: 7 });
 }
 
 export function surfaceTones(t: THREE.DataArrayTexture): Record<string, [number, number, number]> {
@@ -126,7 +126,7 @@ export function surfaceTones(t: THREE.DataArrayTexture): Record<string, [number,
 
 export function loadPropTextures(count: number, half: boolean): Promise<THREE.DataArrayTexture> {
   const urls = Array.from({ length: count }, (_, i) => `${BASE}props/${String(i).padStart(2, '0')}${half ? '@half' : ''}.webp`);
-  return loadLayers(urls, half ? 256 : 512, () => {});
+  return loadLayers(urls, half ? 128 : 256, () => {});
 }
 
 async function loadLayers(urls: string[], size: number, progress: () => void, stand: Record<number, number> = {}): Promise<THREE.DataArrayTexture> {

@@ -17,7 +17,6 @@ import { profile } from './platform/profile';
 import {
   loadDecals,
   loadFloorDecals,
-  loadFaces,
   loadGunView,
   loadPropTextures,
   loadTopDownAtlas,
@@ -174,18 +173,15 @@ async function boot() {
   const first = themeFor(1, nextSeed);
   const zp = loadZoneTextures(first.dir, quality.half, () => tick('SURFACES'));
   zoneCache.set(first.dir, zp);
-  const [a, d, f, hv] = await Promise.all([
+  const [a, d, hv] = await Promise.all([
     loadWorldAtlas(quality.half, (pages) => {
       if (!worldCounted) {
         worldCounted = true;
         total += pages;
       }
-      tick('SPRITES');
+      tick('FX');
     }),
     loadDecals(quality.half).then((x) => (tick('SIGNS'), x)),
-    loadFaces()
-      .then((x) => (tick('OPERATIVE'), x))
-      .catch(() => null),
     (TOPDOWN ? Promise.resolve(null) : loadGunView('hornet', quality.half)).then((x) => (tick('SIDEARM'), x)),
     loadPropTextures(PROP_TEX.length, quality.half).then((t) => (tick('PROPS'), renderer.setPropTextures(t))),
     loadFloorDecals(quality.half).then((t) => t && renderer.setFloorDecalAtlas(t)),
@@ -193,7 +189,7 @@ async function boot() {
   ]);
   atlas = a;
   decals = d;
-  faces = f;
+  faces = null;
   if (hv) views.hornet = hv;
   if (TOPDOWN) {
     const td = await loadTopDownAtlas(quality.half, atlas.pages.length);
@@ -216,6 +212,7 @@ async function boot() {
   hud.onReload = () => input.queue('KeyR');
   hud.onGun = (i) => input.queue('Digit' + (i + 1));
   hud.onPause = () => pause();
+  hud.onExtract = () => extractSafe();
   for (const g of GUN_ORDER) {
     if (g === 'hornet' || TOPDOWN) continue;
     void loadGunView(g, quality.half).then((v) => {
@@ -297,10 +294,13 @@ async function startRun(seed: number, depth = 1, from: Snap | null = null, keepS
     Object.assign(game.stats, old.stats);
     game.score = old.score;
   }
-  state = 'loading';
-  cg.gameplayStop();
-  screens.show('loading');
-  screens.loading(0.8, 'DESCENDING');
+  const dir = themeFor(depth, seed).dir;
+  if (!zoneCache.has(dir)) {
+    state = 'loading';
+    cg.gameplayStop();
+    screens.show('loading');
+    screens.loading(0.8, 'DESCENDING');
+  }
   await enterFloor(depth);
   beginPlay();
 }
@@ -333,7 +333,7 @@ function resume() {
   beginPlay();
 }
 
-function finishRunSummary(id: 'dead' | 'won', g: Game) {
+function finishRunSummary(id: 'dead' | 'won', g: Game, extracted = false) {
   state = 'over';
   cg.gameplayStop();
   input.setEnabled(false);
@@ -343,7 +343,9 @@ function finishRunSummary(id: 'dead' | 'won', g: Game) {
   const won = id === 'won';
   const prevBest = profile.data.bestScore;
   const isNewBest = g.score > prevBest && g.score > 0;
-  const shards = profile.computeRunShards(g.score, g.stats.kills, g.stats.floors, won);
+  const riskMul = g.riskMultiplier();
+  const rawShards = profile.computeRunShards(g.score, g.stats.kills, g.stats.floors, won && !extracted);
+  const shards = Math.max(15, Math.round(rawShards * (won ? riskMul : 1)));
   const grade = profile.gradeFor(g.score, g.stats.floors, won);
 
   profile.data.shards += shards;
@@ -351,8 +353,10 @@ function finishRunSummary(id: 'dead' | 'won', g: Game) {
   if (g.score > profile.data.bestScore) profile.data.bestScore = g.score;
   if (g.stats.floors > profile.data.bestFloor) profile.data.bestFloor = g.stats.floors;
   if (won) {
-    profile.data.runsCleared++;
-    profile.unlock('clear_run');
+    if (!extracted) {
+      profile.data.runsCleared++;
+      profile.unlock('clear_run');
+    }
     cg.happytime();
   }
   profile.save();
@@ -364,10 +368,33 @@ function finishRunSummary(id: 'dead' | 'won', g: Game) {
     isNewBest,
     canRevive: id === 'dead' && !g.revivedOnce,
     canDoubleShards: shards > 0,
+    extracted,
+    riskMul,
   };
   lastSummary = { id, extra, doubled: false };
   screens.stats(id, g.stats, extra);
   screens.show(id);
+}
+
+function extractSafe() {
+  const g = game;
+  if (!g || state !== 'play' || !g.liftOnline || g.mode !== 'play') return;
+  audio.play('lift', undefined, undefined, 0.9);
+  audio.setMusic('title', 2.5);
+  finishRunSummary('won', g, true);
+}
+
+function toModPick(level: number) {
+  const g = game!;
+  state = 'implant';
+  cg.gameplayStop();
+  input.setEnabled(false);
+  input.unlock();
+  screens.modpick(g.modChoices(3), g.mods, level, (id) => {
+    g.applyMod(id);
+    input.lock();
+    beginPlay();
+  });
 }
 
 async function runWithMidgameAd(then: () => void) {
@@ -554,6 +581,9 @@ function onEvent(e: GameEvent) {
     case 'ach':
       profile.unlock(e.id);
       break;
+    case 'levelup':
+      toModPick(e.level);
+      break;
     case 'hurt':
       hud?.event(e);
       if (e.dmg >= 9) audio.stun(Math.min(1, Math.max(0.25, (e.dmg - 6) / 14)));
@@ -616,6 +646,10 @@ function tick(dt: number, raw: number) {
   }
   paintedPause = false;
   const inp = input.frame(dt);
+  if (input.pressed('KeyX') && g.liftOnline) {
+    extractSafe();
+    return;
+  }
   if (dbg.input) Object.assign(inp, dbg.input);
   if (dbg.god) g.player.ghostT = Math.max(g.player.ghostT, 0.5);
   g.update(dt, inp);

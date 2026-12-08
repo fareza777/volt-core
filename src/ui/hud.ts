@@ -36,14 +36,18 @@ export class Hud {
   onReload: () => void = () => {};
   onGun: (i: number) => void = () => {};
   onPause: () => void = () => {};
+  onExtract: () => void = () => {};
+  private onboardT = 0;
 
   constructor(private faces: Faces | null) {
     const root = h(`
       <div class="hud">
         <div class="where">
           <div class="floor num">B1</div>
-          <div class="zone"><span class="tag zname">SUNKEN BAZAAR</span><span class="obj">FIND THE LIFT DOWN</span><span class="scoreline"><span class="tag">SCORE</span><span class="num score">000000</span></span></div>
+          <div class="zone"><span class="tag zname">SUNKEN BAZAAR</span><span class="obj">FIND THE LIFT DOWN</span><span class="scoreline"><span class="tag">SCORE</span><span class="num score">000000</span><span class="tag xplv">LVL 1</span><span class="xpbar"><i></i></span></span></div>
         </div>
+        <div class="extract-pill" data-extract><span>[X] EXTRACT SAFE</span><b class="ex-mul">×1.0</b></div>
+        <div class="onboard-pill">WASD MOVE · MOUSE FIRE · SPACE/RMB ROLL (DODGE BULLETS = VOLT COUNTER) · Q/E/F TECH</div>
         <div class="panel radar"><canvas></canvas><span class="north">N</span></div>
         <div class="panel pausebtn" title="Pause (P)"><i></i><i></i></div>
         <div class="lockinfo panel"></div>
@@ -123,6 +127,11 @@ export class Hud {
       boostName: q('.arms .boost .bn'),
       boostBar: q('.arms .boost .bt i'),
       dmgLayer: q('.dmgpop-layer'),
+      xpLv: q('.where .xplv'),
+      xpBar: q('.where .xpbar i'),
+      extract: q('.extract-pill'),
+      extractMul: q('.extract-pill .ex-mul'),
+      onboard: q('.onboard-pill'),
     };
     this.slots = ['arc', 'flare', 'od'].map((s) => {
       const root = q(`.skill.${s}`);
@@ -148,6 +157,10 @@ export class Hud {
     q('.pausebtn').addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       this.onPause();
+    });
+    q('.extract-pill').addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.onExtract();
     });
   }
 
@@ -277,6 +290,14 @@ export class Hud {
       s.root.classList.toggle('ready', k >= 1);
     });
     el.score.textContent = String(g.score).padStart(6, '0');
+    el.xpLv.textContent = `LVL ${g.levelNum}`;
+    el.xpBar.style.width = `${Math.min(100, (g.xp / Math.max(1, g.xpNeed)) * 100)}%`;
+    el.extract.classList.toggle('on', g.liftOnline && g.mode === 'play');
+    if (g.liftOnline) el.extractMul.textContent = `×${g.riskMultiplier().toFixed(1)} SHARDS`;
+    if (g.depth === 1 && g.time < 5.5 && g.stats.shots === 0) {
+      this.onboardT += dt;
+      el.onboard.classList.toggle('on', this.onboardT < 5.0);
+    } else el.onboard.classList.remove('on');
     const chainOn = g.chain >= 2 && g.chainT > 0;
     el.chain.classList.toggle('on', chainOn);
     if (chainOn) {
@@ -347,9 +368,11 @@ export class Hud {
     this.drawRadar(g);
   }
 
+  /** 100% Original Procedural Animated VEX Cyber-Visor Portrait */
   private drawFace(g: Game, dt: number) {
-    const F = this.faces;
-    if (!F) return;
+    const c = this.face;
+    const w = 160;
+    const h = 160;
     const p = g.player;
     this.faceT += dt;
     this.faceHold -= dt;
@@ -357,20 +380,124 @@ export class Hud {
       const want = p.hp < p.maxHp * 0.3 ? 'low' : 'idle';
       if (this.faceAnim !== want) this.setFace(want, 0);
     }
-    const frames = F.anims[this.faceAnim] ?? F.anims.idle;
-    let i: number;
-    if (this.faceAnim === 'idle' || this.faceAnim === 'low') {
-      const cyc = this.faceT * (this.faceAnim === 'low' ? 3 : 1.6);
-      i = Math.floor(cyc) % frames.length;
-    } else i = Math.min(frames.length - 1, Math.floor(this.faceT * 12));
-    const idx = frames[i];
-    const c = this.face;
-    const s = F.cell;
-    c.clearRect(0, 0, 160, 160);
-    c.drawImage(F.image, (idx % F.cols) * s, Math.floor(idx / F.cols) * s, s, s, 0, 0, 160, 160);
+    const low = p.hp < p.maxHp * 0.3;
+    const hurt = this.faceAnim === 'hurt';
+    const grin = this.faceAnim === 'grin' || g.od >= 1;
+    const r = Math.round(p.suitGlow[0] * 255);
+    const gr = Math.round(p.suitGlow[1] * 255);
+    const b = Math.round(p.suitGlow[2] * 255);
+    const visorCol = hurt ? '#ff3b5c' : low ? '#ff7a2e' : `rgb(${r},${gr},${b})`;
+
+    c.clearRect(0, 0, w, h);
+    // Dark tactical hex backdrop
+    const bg = c.createRadialGradient(w * 0.5, h * 0.44, 12, w * 0.5, h * 0.5, 92);
+    bg.addColorStop(0, hurt ? 'rgba(130,22,36,0.65)' : `rgba(${Math.round(r * 0.35)},${Math.round(gr * 0.35)},${Math.round(b * 0.35)},0.45)`);
+    bg.addColorStop(1, 'rgba(3,10,16,0.96)');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, w, h);
+
+    const bob = Math.sin(this.faceT * (low ? 7 : 2.6)) * 2.2;
+    const jx = hurt ? (Math.random() - 0.5) * 7 : 0;
+
+    c.save();
+    c.translate(w * 0.5 + jx, h * 0.54 + bob);
+
+    // Armored shoulders & collar
+    c.fillStyle = '#19222b';
+    c.beginPath();
+    c.moveTo(-64, 72);
+    c.lineTo(-46, 36);
+    c.lineTo(46, 36);
+    c.lineTo(64, 72);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#334657';
+    c.lineWidth = 2;
+    c.stroke();
+
+    // Shoulder orange tactical stripes
+    c.fillStyle = '#ff7a22';
+    c.fillRect(-52, 46, 16, 6);
+    c.fillRect(36, 46, 16, 6);
+
+    // Main faceted tactical cyber helmet
+    c.fillStyle = '#1f2933';
+    c.beginPath();
+    c.moveTo(-36, -34);
+    c.lineTo(-18, -56);
+    c.lineTo(18, -56);
+    c.lineTo(36, -34);
+    c.lineTo(40, 6);
+    c.lineTo(26, 34);
+    c.lineTo(0, 42);
+    c.lineTo(-26, 34);
+    c.lineTo(-40, 6);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#485d70';
+    c.lineWidth = 2.2;
+    c.stroke();
+
+    // Helmet crest highlight
+    c.fillStyle = '#121820';
+    c.beginPath();
+    c.moveTo(-10, -56);
+    c.lineTo(10, -56);
+    c.lineTo(7, -24);
+    c.lineTo(-7, -24);
+    c.closePath();
+    c.fill();
+
+    // Glowing VEX Cyber Visor
+    c.save();
+    c.shadowColor = visorCol;
+    c.shadowBlur = grin ? 18 : 11;
+    c.fillStyle = visorCol;
+    c.beginPath();
+    c.moveTo(-31, -16);
+    c.lineTo(-10, -21);
+    c.lineTo(0, -15);
+    c.lineTo(10, -21);
+    c.lineTo(31, -16);
+    c.lineTo(27, 4);
+    c.lineTo(0, 12);
+    c.lineTo(-27, 4);
+    c.closePath();
+    c.fill();
+    c.restore();
+
+    // Visor animated HUD scanline
+    const scanX = Math.sin(this.faceT * 3.1) * 20;
+    c.fillStyle = 'rgba(255,255,255,0.65)';
+    c.fillRect(scanX - 3, -17, 6, 24);
+
+    // Chin breather vents
+    c.fillStyle = '#0d1319';
+    c.fillRect(-14, 21, 28, 12);
+    c.fillStyle = visorCol;
+    c.globalAlpha = 0.65;
+    c.fillRect(-10, 25, 20, 2);
+    c.globalAlpha = 1;
+
+    // Ear comms pods
+    c.fillStyle = '#ff7a22';
+    c.fillRect(-44, -14, 6, 22);
+    c.fillRect(38, -14, 6, 22);
+
+    c.restore();
+
+    // Subtle CRT scanlines over portrait
+    c.fillStyle = 'rgba(0,240,255,0.06)';
+    for (let y = 0; y < h; y += 4) c.fillRect(0, y, w, 1);
+
+    // Low HP / Hit glitch flash
+    if (hurt || (low && Math.sin(this.faceT * 14) > 0.3)) {
+      c.fillStyle = 'rgba(255,60,90,0.22)';
+      c.fillRect(0, Math.random() * h, w, 10);
+    }
     if (!p.alive) {
-      c.fillStyle = 'rgba(255,60,80,0.35)';
-      c.fillRect(0, 0, 160, 160);
+      c.fillStyle = 'rgba(255,40,70,0.4)';
+      c.fillRect(0, 0, w, h);
     }
   }
 
