@@ -7,3 +7,20 @@ tools/
 trailer/
 *.log
 .DS_Store
+
+# Android / Capacitor build output and secrets
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore/
+*.jks
+*.keystore
+
+# Large store media (published separately)
+store/
+
+
+# Signed bundles
+build/
+

@@ -2565,3 +2565,22 @@ body.upright .tswap {
   right: calc(220px + var(--sr));
   bottom: calc(82px + var(--sb));
 }
+
+/* Native store row (Remove Ads / Restore / Privacy options) */
+.store-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 24px;
+}
+.store-row .btn {
+  font-size: 12.5px;
+  letter-spacing: 0.2em;
+  padding: 11px 16px;
+}
+#settings {
+  overflow-y: auto;
+  justify-content: safe center;
+}
+

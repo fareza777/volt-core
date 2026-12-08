@@ -13,6 +13,16 @@ import type { Player } from './game/player';
 import { TD_GUN_Y, TD_WALL_H, TopDown } from './game/topdown';
 import { Input, loadSettings, type Settings } from './input/input';
 import { cg } from './platform/crazygames';
+import {
+  initializeBilling,
+  isNativePlatform,
+  isRemoveAdsOwned,
+  purchaseRemoveAds,
+  restoreRemoveAds,
+  showBannerAd,
+  hideBannerAd,
+  showPrivacyOptions,
+} from './platform/native';
 import { profile } from './platform/profile';
 import {
   loadDecals,
@@ -150,6 +160,9 @@ function zoneTex(dir: string) {
 async function boot() {
   screens.show('loading');
   await cg.init();
+  if (isNativePlatform) {
+    void initializeBilling();
+  }
   cg.loadingStart();
   profile.load();
   // Reload settings now that CrazyGames SDK.data is initialized
@@ -238,6 +251,7 @@ function toTitle() {
   input.unlock();
   screens.show('title');
   pauseMenu = 'title';
+  if (isNativePlatform && !isRemoveAdsOwned()) void showBannerAd();
   void zoneTex(themeFor(1, nextSeed).dir);
   if (audio.ctx) audio.setMusic('title', 2);
 }
@@ -308,6 +322,7 @@ async function startRun(seed: number, depth = 1, from: Snap | null = null, keepS
 function beginPlay() {
   state = 'play';
   screens.show(null);
+  if (isNativePlatform) void hideBannerAd();
   hud?.show(true);
   input.reset();
   input.setEnabled(true);
@@ -488,6 +503,34 @@ screens.onAct = (act) => {
       break;
     case 'settings':
       screens.show('settings', state === 'title' ? 'title' : 'pause');
+      break;
+    case 'remove_ads': {
+      if (isRemoveAdsOwned()) {
+        screens.toast('ADS ALREADY REMOVED', 'This device already owns the ad-free upgrade.', 'PURCHASE');
+        break;
+      }
+      void purchaseRemoveAds().then((result) => {
+        if (result === 'started') {
+          screens.toast('OPENING STORE', 'Finish the purchase in Google Play to remove ads.', 'PURCHASE');
+        } else if (result === 'unavailable') {
+          screens.toast('NOT AVAILABLE', 'The store could not load the Remove Ads product.', 'PURCHASE');
+        } else {
+          screens.toast('PURCHASE FAILED', 'Google Play did not complete the order. Try again.', 'PURCHASE');
+        }
+      });
+      break;
+    }
+    case 'restore_ads':
+      void restoreRemoveAds().then((owned) => {
+        if (owned) {
+          screens.toast('PURCHASE RESTORED', 'Banner and interstitial ads are now hidden.', 'PURCHASE');
+        } else {
+          screens.toast('NOTHING TO RESTORE', 'No Remove Ads purchase was found for this account.', 'PURCHASE');
+        }
+      });
+      break;
+    case 'privacy_options':
+      void showPrivacyOptions();
       break;
     case 'howto':
       screens.show('howto', state === 'title' ? 'title' : 'pause');

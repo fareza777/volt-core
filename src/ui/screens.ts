@@ -165,7 +165,7 @@ export class Screens {
       `<div class="screen" id="pause"><div class="eyebrow">SECTOR HELD</div><h2 class="head">PAUSED</h2>
         <div class="menu">${btn('RESUME', 'resume', 'primary')}${btn('SETTINGS', 'settings')}${btn('HOW TO PLAY', 'howto')}${btn('QUIT TO TITLE', 'quit')}</div></div>`,
     );
-    this.add('settings', `<div class="screen" id="settings"><h2 class="head">SETTINGS</h2><div class="settings"></div><div class="menu">${btn('BACK', 'back')}</div></div>`);
+    this.add('settings', `<div class="screen" id="settings"><h2 class="head">SETTINGS</h2><div class="settings"></div><div class="store-row">${btn('REMOVE ADS · $4.99', 'remove_ads', 'primary')}${btn('RESTORE PURCHASE', 'restore_ads')}${btn('PRIVACY OPTIONS', 'privacy_options')}</div><div class="menu">${btn('BACK', 'back')}</div></div>`);
     const controls = this.topdown
       ? `<span>TOUCH</span><span>Left thumb: move. Right thumb: drag to aim and fire.</span>
           <span></span><span>ROLL dodges · ARC, FLARE &amp; OD trigger tech · tap ammo panel to reload, chips to swap guns</span>

@@ -1,3 +1,12 @@
+import {
+  hideBannerAd,
+  initializeNative,
+  isNativePlatform,
+  showBannerAd,
+  showInterstitialAd,
+  showRewardedAd,
+} from './native';
+
 interface CrazyAdCallbacks {
   adStarted?: () => void;
   adFinished?: () => void;
@@ -81,6 +90,11 @@ class CrazyGamesPlatform {
   async init(): Promise<void> {
     if (this.initDone) return;
     this.initDone = true;
+    if (isNativePlatform) {
+      await initializeNative();
+      this.ready = false;
+      return;
+    }
     const sdk = this.sdk;
     if (!sdk || typeof sdk.init !== 'function') return;
     try {
@@ -153,8 +167,7 @@ class CrazyGamesPlatform {
     }
   }
 
-  getItem(key: string): string | null {
-    try {
+  getItem(key: string): string | null {    try {
       if (this.ready && this.sdk?.data?.getItem) {
         const v = this.sdk.data.getItem(key);
         if (v !== null && v !== undefined) return v;
@@ -185,6 +198,16 @@ class CrazyGamesPlatform {
   }
 
   async requestMidgameAd(hooks: AdHooks = {}): Promise<void> {
+    if (isNativePlatform) {
+      if (this.adInFlight) return;
+      this.adInFlight = true;
+      this.gameplayStop();
+      hooks.onStart?.();
+      await showInterstitialAd();
+      this.adInFlight = false;
+      hooks.onEnd?.();
+      return;
+    }
     if (this.adInFlight) return;
     const now = performance.now();
     if (this.lastMidgameAt > 0 && now - this.lastMidgameAt < MIDGAME_COOLDOWN_MS) return;
@@ -217,6 +240,16 @@ class CrazyGamesPlatform {
   }
 
   async requestRewardedAd(hooks: AdHooks = {}): Promise<boolean> {
+    if (isNativePlatform) {
+      if (this.adInFlight) return false;
+      this.adInFlight = true;
+      this.gameplayStop();
+      hooks.onStart?.();
+      const granted = await showRewardedAd();
+      this.adInFlight = false;
+      hooks.onEnd?.();
+      return granted;
+    }
     if (this.adInFlight) return false;
     const sdk = this.sdk;
     if (!this.ready || !sdk?.ad?.requestAd || sdk.environment === 'disabled') {
