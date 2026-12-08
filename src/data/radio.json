@@ -1,0 +1,220 @@
+{
+  "lines": {
+    "intro": {
+      "who": "COMMAND",
+      "text": "Uplink live, Vex. You're in Sector B1. Blast doors seal on contact. Clear each lockdown and reach the lift down.",
+      "next": "intro_reply",
+      "once": "run",
+      "voice": false
+    },
+    "intro_reply": {
+      "who": "VEX",
+      "text": "Copy. Dropping in.",
+      "once": "run"
+    },
+    "foe_skitter": {
+      "who": "COMMAND",
+      "text": "Skitters. Fast and fragile, and they swarm in packs. Keep moving."
+    },
+    "foe_warden": {
+      "who": "COMMAND",
+      "text": "Wardens fire bolts in fans. Strafe cleanly through the gaps."
+    },
+    "foe_kite": {
+      "who": "COMMAND",
+      "text": "Kites. Airborne units firing quick needles. Never stand still."
+    },
+    "foe_doll": {
+      "who": "COMMAND",
+      "text": "Blinkers. When one vanishes, expect it right beside you."
+    },
+    "foe_ox": {
+      "who": "COMMAND",
+      "text": "Heavy Ox mech. Its shells burst into plasma rings. Keep distance and use cover."
+    },
+    "foe_spindle": {
+      "who": "COMMAND",
+      "text": "Spindle turret. It weaves bullet spirals. Thread the gap, or roll straight through."
+    },
+    "foe_matriarch": {
+      "who": "COMMAND",
+      "text": "Massive power signature detected. That's a Core Overmind relay. Take it down.",
+      "voice": false
+    },
+    "foe_matriarch_final": {
+      "who": "COMMAND",
+      "text": "This is the apex node. The Volt Core Overmind itself. Shut it down.",
+      "voice": false
+    },
+    "foe_sentry": {
+      "who": "COMMAND",
+      "text": "Sentry gun. It sweeps the lane. Use cover or flank around it."
+    },
+    "foe_bulwark": {
+      "who": "COMMAND",
+      "text": "Bulwark unit. Its front shield blocks rounds. Flank it or wait for its burst."
+    },
+    "foe_mortar": {
+      "who": "COMMAND",
+      "text": "Mortar unit. Watch the target rings on the floor and stay clear."
+    },
+    "foe_gnat": {
+      "who": "COMMAND",
+      "text": "Micro-drone swarm. Fragile individually — thin them out fast."
+    },
+    "foe_lancer": {
+      "who": "COMMAND",
+      "text": "Lancer sniper. When you see the crimson laser lock, move."
+    },
+    "foe_tick": {
+      "who": "COMMAND",
+      "text": "Walking mines. Detonate them at range, or right beside other hostiles."
+    },
+    "foe_ram": {
+      "who": "COMMAND",
+      "text": "Ram unit. When it revs, step out of its lane and let it slam the wall."
+    },
+    "foe_auger": {
+      "who": "COMMAND",
+      "text": "Auger driller. Track the floor dust trail and dodge before it surfaces."
+    },
+    "foe_brood": {
+      "who": "COMMAND",
+      "text": "Drone carrier. It keeps fabricating micro-drones. Focus the carrier first."
+    },
+    "dash": {
+      "who": "COMMAND",
+      "text": "When a pattern boxes you in, roll straight through. Your suit phases invulnerable mid-roll."
+    },
+    "lift": {
+      "who": "COMMAND",
+      "text": "Elevator is online. Descend when ready."
+    },
+    "lowhp": {
+      "who": "COMMAND",
+      "text": "Suit integrity critical. Locate a med kit.",
+      "once": "always",
+      "cooldown": 120
+    },
+    "zone_market": {
+      "who": "COMMAND",
+      "text": "Sunken Bazaar. Abandoned stalls everywhere — use them for cover.",
+      "voice": false
+    },
+    "zone_transit": {
+      "who": "COMMAND",
+      "text": "Metro Line 9. Sealed commuter transit shaft. Watch the live tracks.",
+      "voice": false
+    },
+    "zone_servers": {
+      "who": "COMMAND",
+      "text": "Data Catacombs. Cold and volatile. Server racks block fire until they blow."
+    },
+    "zone_hydro": {
+      "who": "COMMAND",
+      "text": "Bio-Vault. Flooded floors and tight sightlines. Use ARC on wet ground.",
+      "voice": false
+    },
+    "zone_labs": {
+      "who": "COMMAND",
+      "text": "Sector-X Labs. Containment seals are open. Watch for cryo pods.",
+      "voice": false
+    },
+    "zone_core": {
+      "who": "COMMAND",
+      "text": "You've reached the Volt Core, Vex. Final stretch.",
+      "voice": false
+    },
+    "win": {
+      "who": "COMMAND",
+      "text": "Core reactor neutralized. Outstanding work, Vex. Extraction lift is yours.",
+      "next": "win_reply",
+      "once": "always",
+      "voice": false
+    },
+    "win_reply": {
+      "who": "VEX",
+      "text": "On my way up.",
+      "once": "always"
+    },
+    "dead": {
+      "who": "COMMAND",
+      "text": "Vex? Vex, signal lost — respond!",
+      "once": "always",
+      "voice": false
+    },
+    "obj_generators": {
+      "who": "COMMAND",
+      "text": "Lift power is offline. Two generators feed it. Hold inside each ring until it charges.",
+      "once": "run"
+    },
+    "obj_keycard": {
+      "who": "COMMAND",
+      "text": "Lift is locked. A courier bot holds the keycard. It won't fight — chase it down.",
+      "once": "run"
+    },
+    "lift_locked": {
+      "who": "COMMAND",
+      "text": "Lift bay is clear, but security lock is active. Complete the floor objective first.",
+      "once": "always",
+      "cooldown": 20
+    },
+    "gen_one": {
+      "who": "COMMAND",
+      "text": "First generator online. One more to go.",
+      "once": "always",
+      "cooldown": 20
+    },
+    "key_drop": {
+      "who": "COMMAND",
+      "text": "Courier neutralized. Grab the keycard.",
+      "once": "always",
+      "cooldown": 20
+    },
+    "holdout": {
+      "who": "COMMAND",
+      "text": "That uplink can purge every hostile in the room. Hold inside the ring while it charges.",
+      "once": "run"
+    },
+    "vault": {
+      "who": "COMMAND",
+      "text": "Vault chamber. Elite guard defending an implant cache. Optional — your call.",
+      "once": "run"
+    },
+    "gauntlet": {
+      "who": "COMMAND",
+      "text": "Sentry corridor. Use cover and dismantle them one by one.",
+      "once": "run"
+    },
+    "tip_market": {
+      "who": "COMMAND",
+      "text": "Standing water conducts your ARC lightning. Hit one hostile in water and shock them all.",
+      "once": "run"
+    },
+    "tip_transit": {
+      "who": "COMMAND",
+      "text": "The rail line is still active. When tracks flash red, get clear — trains crush everything.",
+      "once": "run"
+    },
+    "tip_servers": {
+      "who": "COMMAND",
+      "text": "Server racks block bullets until overloaded. When one blows, the EMP surge stuns nearby foes.",
+      "once": "run"
+    },
+    "tip_hydro": {
+      "who": "COMMAND",
+      "text": "Bio-tanks rupture when shot — the gel restores your suit and slows enemies.",
+      "once": "run"
+    },
+    "tip_labs": {
+      "who": "COMMAND",
+      "text": "Cryo pods. Shatter one next to hostiles to freeze them solid.",
+      "once": "run"
+    },
+    "tip_core": {
+      "who": "COMMAND",
+      "text": "Reactor floor vents flare on a cycle. Watch for the orange glow and lure foes onto them.",
+      "once": "run"
+    }
+  }
+}
